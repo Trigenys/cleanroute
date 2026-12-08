@@ -6,6 +6,15 @@ plugins {
     alias(libs.plugins.roborazzi)
 }
 
+// Pilot signing: a stable keystore is injected by CI through environment variables
+// (see docs/deployment/pilot-signing.md). Without it the pilot build falls back to the
+// debug key, which changes on every CI runner and forces a reinstall on devices.
+val pilotKeystore = System.getenv("PILOT_KEYSTORE_PATH")
+    ?.takeIf { it.isNotBlank() }
+    ?.let { file(it) }
+    ?.takeIf { it.isFile }
+val pilotVersionCode = System.getenv("PILOT_VERSION_CODE")?.toIntOrNull()
+
 android {
     namespace = "com.trigenys.cleanroute"
     compileSdk = 37
@@ -14,9 +23,20 @@ android {
         applicationId = "com.trigenys.cleanroute"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
+        versionCode = pilotVersionCode ?: 1
         versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    signingConfigs {
+        if (pilotKeystore != null) {
+            create("pilot") {
+                storeFile = pilotKeystore
+                storePassword = System.getenv("PILOT_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("PILOT_KEY_ALIAS")
+                keyPassword = System.getenv("PILOT_KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
@@ -25,7 +45,7 @@ android {
             isDebuggable = true
             applicationIdSuffix = ".pilot"
             versionNameSuffix = "-pilot"
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("pilot") ?: signingConfigs.getByName("debug")
             matchingFallbacks += listOf("release")
         }
     }

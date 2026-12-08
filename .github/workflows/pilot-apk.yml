@@ -30,8 +30,42 @@ jobs:
         with:
           gradle-version: "9.6.0"
 
+      - name: Prepare pilot signing key
+        env:
+          PILOT_KEYSTORE_BASE64: ${{ secrets.PILOT_KEYSTORE_BASE64 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "PILOT_VERSION_CODE=${GITHUB_RUN_NUMBER}" >> "$GITHUB_ENV"
+          if [ -z "${PILOT_KEYSTORE_BASE64:-}" ]; then
+            echo "::warning title=Pilot signed with a throwaway key::Secret PILOT_KEYSTORE_BASE64 is not set, so this APK is signed with the runner debug key. Devices must uninstall the previous pilot (and lose local data) before installing it. See docs/deployment/pilot-signing.md."
+            exit 0
+          fi
+          KEYSTORE="$RUNNER_TEMP/pilot.jks"
+          printf '%s' "$PILOT_KEYSTORE_BASE64" | base64 -d > "$KEYSTORE"
+          chmod 600 "$KEYSTORE"
+          echo "PILOT_KEYSTORE_PATH=$KEYSTORE" >> "$GITHUB_ENV"
+
       - name: Build pilot APK
+        env:
+          PILOT_KEYSTORE_PASSWORD: ${{ secrets.PILOT_KEYSTORE_PASSWORD }}
+          PILOT_KEY_ALIAS: ${{ secrets.PILOT_KEY_ALIAS }}
+          PILOT_KEY_PASSWORD: ${{ secrets.PILOT_KEY_PASSWORD }}
         run: gradle :app:assemblePilot
+
+      - name: Report pilot signing certificate
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="$(find app/build/outputs/apk/pilot -type f -name '*.apk' -print -quit)"
+          APKSIGNER="$(ls -d "${ANDROID_HOME:-$ANDROID_SDK_ROOT}"/build-tools/*/apksigner | sort -V | tail -n 1)"
+          "$APKSIGNER" verify --print-certs "$APK" | grep -i 'SHA-256' || echo "::warning::apksigner could not print the signing certificate"
+          if [ -z "${PILOT_KEYSTORE_PATH:-}" ]; then echo "Signed with the runner debug key (no stable pilot keystore)."; fi
+
+      - name: Remove pilot signing key from the runner
+        if: always()
+        shell: bash
+        run: rm -f "$RUNNER_TEMP/pilot.jks"
 
       - name: Create checksum
         shell: bash

@@ -128,3 +128,17 @@ Do not turn this file into a raw error-log dump. The goal is institutional memor
 **Prevention rule:** any custom app-shell component that replaces a Material component takes over its inset handling explicitly. A theme default is a product decision written in code, not inherited from the device. Before a release handed to a human, install the APK on one real device and check the four shell edges.
 
 **Generalized lesson:** goldens prove layout, not the environment around it (insets, system theme, fonts). Keep one device smoke check in the release gate.
+
+## 2026-12-08 — Pilot APK re-signed with a different key on every CI run
+
+**What happened:** on 2026-11-10 a tester could not get the new pilot build to replace the installed one; the old interface stayed. Diagnosis showed `pilot-apk.yml` signs the `pilot` build type with `signingConfigs.getByName("debug")`, that is the debug keystore generated on each fresh GitHub runner.
+
+**Root cause:** no stable signing identity for the pilot channel. Android treats a build signed with another certificate as a different publisher and refuses the update; the only path is uninstall, which also wipes the operator's local database.
+
+**Why existing controls did not catch it:** CI only proves that the APK builds and publishes. Nothing compared the signing certificate between two releases, and the pilot runbook assumed installs over the air would simply update.
+
+**Fix:** `app/build.gradle.kts` takes a keystore from the environment (`PILOT_KEYSTORE_PATH` plus passwords), `pilot-apk.yml` decodes it from secrets, sets a monotonic `versionCode` from the run number, prints the certificate fingerprint and deletes the key; without the secrets the build keeps the debug key and the workflow emits a warning. Procedure: `docs/deployment/pilot-signing.md`.
+
+**Prevention rule:** a public install channel has one signing identity stored outside Git, and the release job prints that identity so a change is visible in the run log.
+
+**Generalized lesson:** "it builds and publishes" is not "it updates in place". Any artifact installed over a previous version needs an identity (signature, package id, version ordering) treated as a contract.
