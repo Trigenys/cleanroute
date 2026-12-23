@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Launcher label of the pilot build, so it is distinguishable from a debug install of com.trigenys.cleanroute. -->
+    <string name="launcher_name">CleanRoute Pilot</string>
+</resources>
